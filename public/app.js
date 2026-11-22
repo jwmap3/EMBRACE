@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '5.20';
+  var VERSION = '5.21';
   // A person has one privilege, an optional pioneer status, and any number of roles.
   var RANKS = ['Elder', 'Ministerial Servant', 'Publisher', 'Unbaptized Publisher', 'Inactive', 'Removed'];
   var PIONEERS = ['', 'Auxiliary Pioneer', 'Regular Pioneer', 'Special Pioneer'];
@@ -440,6 +440,12 @@
      A year of weekends with the incoming speaker for each, and our brothers giving talks elsewhere.
      Stored in the shared "settings" collection: talk_in_YYYY-MM-DD, talk_out_<id>, talktitles, talkcfg. */
   function tDocs() { return S.data.talks || {}; }
+  // The meeting time for a given date: talkcfg.times can hold a new time from a year on ({ "2027": "10:00" }).
+  function tTimeFor(date) {
+    var c = tCfg(), y = +String(date || todayStr()).slice(0, 4), best = c.time, at = 0;
+    Object.keys(c.times || {}).forEach(function (k) { if (+k <= y && +k > at && c.times[k]) { at = +k; best = c.times[k]; } });
+    return best || '10:00';
+  }
   function tCfg() { return Object.assign({ day: 0, time: '10:00' }, tDocs().talkcfg || {}); }
   function tTitles() { return (tDocs().talktitles && tDocs().talktitles.map) || {}; }
   function tCong() { return (S.data.settings && S.data.settings.congregationName) || 'Northwood Congregation'; }
@@ -593,7 +599,7 @@
   }
   function sheetTWeek(date) {
     var t = tIn(date), outs = tOutByWeek()[date] || [], c = tCfg();
-    var h = tHead(longDate(date)) + '<p class="sub" style="margin-top:-8px">' + esc(tShortCong()) + ' meeting at ' + esc(fmtTime(c.time)) + '</p><h2 class="label">Incoming</h2>';
+    var h = tHead(longDate(date)) + '<p class="sub" style="margin-top:-8px">' + esc(tShortCong()) + ' meeting at ' + esc(fmtTime(tTimeFor(date))) + '</p><h2 class="label">Incoming</h2>';
     if (t && t.type === 'none') {
       h += '<div class="glass list"><div class="row-plain"><span>No public talk</span><span>' + esc(t.reason || '') + '</span></div>' +
         '<button class="action" data-action="t-in-edit" data-date="' + date + '">Change</button></div>';
@@ -683,7 +689,9 @@
     return tHead('Talk Settings') +
       '<div class="glass list"><div style="padding:12px 18px;display:flex;flex-direction:column;gap:8px"><span>Public meeting day</span><div class="seg" role="group" aria-label="Meeting day">' +
       [[6, 'Saturday'], [0, 'Sunday']].map(function (o) { return '<button data-action="t-day" data-day="' + o[0] + '" aria-pressed="' + (c.day === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
-      '<div class="field"><label for="t-time">Meeting time</label><input id="t-time" type="time" value="' + esc(c.time) + '" style="height:42px;border:none;background:transparent;font-size:17px;color:var(--fg)"></div></div>' +
+      '<div class="field"><label for="t-time">Meeting time</label><input id="t-time" type="time" value="' + esc(c.time) + '" style="height:42px;border:none;background:transparent;font-size:17px;color:var(--fg)"></div>' +
+      '<div class="field"><label for="t-time-next">Starting January ' + (new Date().getFullYear() + 1) + '</label><input id="t-time-next" type="time" value="' + esc((c.times || {})[new Date().getFullYear() + 1] || '') + '" style="height:42px;border:none;background:transparent;font-size:17px;color:var(--fg)"></div></div>' +
+      '<p class="foot" style="text-align:left;margin-top:-8px">If the time changes next year, set it here. Talks from January on use it automatically.</p>' +
       '<h2 class="label">Schedule changes</h2><div class="glass list"><button class="cell" data-action="t-changes"><span class="txt"><b>Changes log</b><small>' + (tPendingLogs().length ? tPendingLogs().length + ' not sent yet' : 'All sent') + (tChangesTo() ? ' · goes to ' + esc(tChangesTo().name) : '') + '</small></span>' + I.chev + '</button></div>' +
       '<h2 class="label">Hospitality</h2><div class="glass list"><label class="field" for="t-auto"><span>Rotate groups automatically</span><input class="switch" id="t-auto" type="checkbox"' + (c.autoHosp !== false ? ' checked' : '') + '></label>' +
       (tHospOrder().length ? '<button class="cell" data-action="t-order"><span class="txt"><b>Rotation order</b><small>' + esc(tHospOrder().map(function (g) { var o = tOverseer(g); return o ? firstName(o.name) : g; }).join(' → ')) + ' → repeat</small></span>' + I.chev + '</button>' +
@@ -708,7 +716,7 @@
       (byW[d] || []).forEach(function (o) { var b = pub(o.brotherId); line += '\n    Away: ' + (b ? b.name : 'Brother') + (o.toCong ? ' at ' + o.toCong : ''); });
       lines.push(line);
     });
-    return lines.join('\n') + '\n\nMeeting at ' + fmtTime(c.time) + '.';
+    return lines.join('\n') + '\n\nMeeting at ' + fmtTime(tTimeFor(y + '-06-01')) + '.';
   }
   function sheetTCopy(y) {
     return tHead(y + ' Schedule') + '<div class="glass"><textarea id="t-copy-text" readonly style="min-height:320px;font-size:15px">' + esc(tScheduleText(y)) + '</textarea></div>' +
@@ -808,7 +816,7 @@
       var t = tIn(el.dataset.date), m = me(); if (!t) return;
       var body = (t.type === 'local' ? 'Hi ' + firstName(t.speaker) : 'Hi Brother ' + tLast(t.speaker)) + ', ' +
         (m && t.type !== 'local' ? 'this is ' + m.name + ' from the ' + tCong() + '. ' : '') +
-        'Just confirming your public talk' + (t.type === 'local' ? '' : ' with us') + ' on ' + longDate(t.date) + ' at ' + fmtTime(tCfg().time) +
+        'Just confirming your public talk' + (t.type === 'local' ? '' : ' with us') + ' on ' + longDate(t.date) + ' at ' + fmtTime(tTimeFor(t.date)) +
         (tLabel(t) ? ': ' + tLabel(t) : '') + '. Thank you!' + (m && t.type === 'local' ? ' - ' + firstName(m.name) : '');
       window.location.href = smsLink([digits(t.phone)], body);
     },
@@ -1943,7 +1951,7 @@
     var r = t && t.reply, ans = '';
     if (r && r.hosp === 'yes') ans = ' He has accepted hospitality' + (r.hospCount ? ' for ' + r.hospCount + (r.hospCount === '1' ? ' person' : ' people') : '') + (r.diet ? ' (food needs: ' + r.diet + ')' : '') + '.';
     else if (r && r.hosp === 'no') ans = ' He let us know he won’t need hospitality this time.';
-    return 'Hi ' + (o ? firstName(o.name) : 'Brother') + ', just a friendly reminder that your group has hospitality ' + when + who + '. The meeting starts at ' + fmtTime(c.time) + '.' + ans + ' Thank you!' + (m ? ' - ' + firstName(m.name) : '');
+    return 'Hi ' + (o ? firstName(o.name) : 'Brother') + ', just a friendly reminder that your group has hospitality ' + when + who + '. The meeting starts at ' + fmtTime(tTimeFor(date)) + '.' + ans + ' Thank you!' + (m ? ' - ' + firstName(m.name) : '');
   }
   // The reminder card: only for the brother who turned reminders on, during the week before.
   function tHospReminders() {
@@ -2247,7 +2255,7 @@
     var c = tCfg(), m = me(), d = parseDay(t.date);
     var lines = ['Hi Brother ' + tLast(t.speaker) + ', this is ' + (m ? m.name : 'the talk coordinator') + ', talk coordinator for ' + tCong() + '. Here is a reminder of your public talk with us:',
       'Date: ' + DOW[d.getDay()] + ', ' + MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear(),
-      'Time: ' + fmtTime(c.time)];
+      'Time: ' + fmtTime(tTimeFor(t.date))];
     if (t.number || t.title) lines.push('Talk: ' + tLabel(t));
     if (c.hall) lines.push('Location: ' + tCong().replace(/ Congregation$/, '') + ' Kingdom Hall, ' + c.hall);
     if (c.zoom) lines.push('Zoom: ' + c.zoom);
@@ -2294,7 +2302,7 @@
   function tInviteBody(t) {
     var c = tCfg(), co = (c.remindId && pub(c.remindId)) || me();
     return { date: t.date, speaker: t.speaker || '', fromCong: t.fromCong || '', number: t.number || '', title: t.title || '',
-      time: fmtTime(c.time), hall: c.hall || '', hallName: tCong().replace(/\s+Congregation$/i, '') + ' Kingdom Hall', zoom: c.zoom || '',
+      time: fmtTime(tTimeFor(t.date)), hall: c.hall || '', hallName: tCong().replace(/\s+Congregation$/i, '') + ' Kingdom Hall', zoom: c.zoom || '',
       mediaEmail: c.mediaEmail || '', coordName: co ? co.name : '', coordPhone: co ? digits(co.phone) : '', cong: tCong(), by: S.meId || '' };
   }
   function tReplyOf(t) { return t && t.inviteId ? (S.data.replies || {})[t.inviteId] || null : null; }
@@ -2507,6 +2515,7 @@
     if (t.id === 's-od') store.saveSettings({ overdueDays: +t.value });
     if (t.id === 'file-add') fileAdd(t);
     if (t.id === 't-hall' || t.id === 't-zoom' || t.id === 't-email') { var cf = {}; cf[t.id === 't-hall' ? 'hall' : t.id === 't-zoom' ? 'zoom' : 'mediaEmail'] = t.value.trim(); store.putTalk('talkcfg', Object.assign({}, tCfg(), cf)).then(function () { toast('Saved'); }); }
+    if (t.id === 't-time-next') { var tn = Object.assign({}, tCfg().times || {}); tn[new Date().getFullYear() + 1] = t.value || ''; store.putTalk('talkcfg', Object.assign({}, tCfg(), { times: tn })).then(function () { toast('Saved'); }); }
     if (t.id === 't-time') { store.putTalk('talkcfg', Object.assign({}, tCfg(), { time: t.value || '10:00' })).then(function () { toast('Saved'); }); }
     if (t.id === 't-remind') A['t-remind']();
     if (t.id === 't-auto') store.putTalk('talkcfg', Object.assign({}, tCfg(), { autoHosp: !!t.checked })).then(function () { toast(t.checked ? 'Hospitality rotates automatically' : 'Rotation off'); renderSheet(); });
