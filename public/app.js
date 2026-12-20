@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '5.21';
+  var VERSION = '5.22';
   // A person has one privilege, an optional pioneer status, and any number of roles.
   var RANKS = ['Elder', 'Ministerial Servant', 'Publisher', 'Unbaptized Publisher', 'Inactive', 'Removed'];
   var PIONEERS = ['', 'Auxiliary Pioneer', 'Regular Pioneer', 'Special Pioneer'];
@@ -587,12 +587,36 @@
     var up = all.filter(function (o) { return o.date >= today; }), past = all.filter(function (o) { return o.date < today; }).reverse().slice(0, 15);
     var h = '<button class="cta" data-action="t-out-new">' + I.plus + 'Assign an outgoing talk</button>' +
       '<button class="quiet glass" data-action="t-import" data-dir="out">' + I.plus + ' Import outgoing speakers</button>' +
+      (up.length ? '<button class="quiet glass" data-action="t-out-remind">Send outgoing reminder to the brothers</button>' : '') +
       '<h2 class="label">Coming up</h2>' + (up.length ? '<div class="glass list">' + up.map(tOutRow).join('') + '</div>'
       : '<div class="glass empty"><span>No outgoing talks planned yet.</span></div>');
     if (past.length) h += '<h2 class="label">Recently given</h2><div class="glass list">' + past.map(tOutRow).join('') + '</div>';
     return h;
   }
 
+  /* All upcoming outgoing talks as one message for the brothers' group chat. */
+  function tOutRemindText() {
+    var m = me(), up = tOutAll().filter(function (o) { return o.date >= todayStr(); });
+    var lines = ['Hi brothers, here are our upcoming outgoing public talks:'];
+    up.forEach(function (o) {
+      var b = pub(o.brotherId), d = parseDay(o.date);
+      lines.push('', DOW[d.getDay()].slice(0, 3) + ', ' + MON[d.getMonth()].slice(0, 3) + ' ' + d.getDate() + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : '') + ' – ' + (b ? b.name : o.brotherName || 'Brother'));
+      lines.push([o.toCong || 'Congregation to confirm', o.time ? fmtTime(o.time) : 'time to confirm', tLabel(o) || 'talk to confirm'].join(' · '));
+      if (o.notes) lines.push(o.notes);
+    });
+    lines.push('', 'Please let me know as soon as possible if you can’t make your date. Thank you!' + (m ? ' - ' + firstName(m.name) : ''));
+    return lines.join('\n');
+  }
+  function sheetTOutRemind(sh) {
+    var n = tOutAll().filter(function (o) { return o.date >= todayStr(); }).length, share = !!navigator.share;
+    return tHead('Outgoing Reminder') +
+      '<p class="sub" style="text-align:center;margin:-6px 0 12px">' + n + (n === 1 ? ' upcoming talk' : ' upcoming talks') + '. You can change the message before sending.</p>' +
+      '<div class="glass"><textarea id="t-or-text" style="min-height:300px;font-size:15px;line-height:1.4">' + esc(sh.text) + '</textarea></div>' +
+      '<div class="hosp-btns" style="grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 8px">' +
+        '<button class="cta" data-action="t-or-send" data-via="text">Text the group</button>' +
+        '<button class="cta" data-action="t-or-send" data-via="' + (share ? 'share' : 'copy') + '">' + (share ? 'Other apps…' : 'Copy it') + '</button></div>' +
+      '<p class="foot" style="margin-top:0">Text the group opens Messages. Pick your brothers’ group chat. ' + (share ? 'Other apps lets you send it in WhatsApp, GroupMe or email.' : 'Copy it to paste into WhatsApp, GroupMe or any chat.') + '</p>';
+  }
   function tHead(title, right, back) {
     return '<div class="grab" aria-hidden="true"></div><div class="sheet-head"><button class="link" data-action="' + (back ? 't-back' : 'close') + '" style="justify-self:start">' + (back ? 'Cancel' : 'Close') + '</button>' +
       '<h2 id="sheet-title">' + esc(title) + '</h2>' + (right || '<span></span>') + '</div>';
@@ -1319,6 +1343,7 @@
     else if (sh.type === 't-import') body = sheetTImport(sh);
     else if (sh.type === 't-hosp') body = sheetTHosp(sh.date);
     else if (sh.type === 't-order') body = sheetTOrder(sh);
+    else if (sh.type === 't-out-remind') body = sheetTOutRemind(sh);
     else if (sh.type === 'file') body = sheetFile(sh.id);
     else if (sh.type === 't-changes') body = sheetTChanges();
     else if (sh.type === 't-changes-to') body = sheetTChangesTo();
@@ -2375,6 +2400,19 @@
           '<button class="quiet glass" data-action="t-reply-seen" data-id="' + esc(id) + '">Got it</button></div></div>';
       }).join('');
   }
+  var TA_OUTR = {
+    't-out-remind': function () { openSheet({ type: 't-out-remind', text: tOutRemindText() }); },
+    't-or-send': function (el) {
+      var ta = document.getElementById('t-or-text'), txt = ta ? ta.value : tOutRemindText();
+      if (S.sheet) S.sheet.text = txt;
+      if (el.dataset.via === 'text') { window.location.href = smsLink([], txt); return; }
+      if (el.dataset.via === 'share' && navigator.share) { navigator.share({ text: txt }).catch(function () { /* closed */ }); return; }
+      var done = function () { toast('Copied – paste it into your group chat'); };
+      var fallback = function () { if (ta) { ta.focus(); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Press and hold the message to copy it'); } } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback();
+    }
+  };
+  Object.keys(TA_OUTR).forEach(function (k) { TA[k] = TA_OUTR[k]; });
   var TA_FORM = {
     't-form-send': function (el) {
       var date = el.dataset.date, t = tIn(date); if (!t || !t.speaker) return;
